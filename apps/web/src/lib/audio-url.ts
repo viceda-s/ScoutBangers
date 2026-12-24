@@ -36,6 +36,9 @@ export function playbackUrl(id: string): string {
  */
 const resolvedSrcMap = new Map<string, string>()
 
+/** How often each song's stored copy changed: a read begun before is old. */
+const changes = new Map<string, number>()
+
 /**
  * Synchronous peek — returns the pre-resolved blob URL if available,
  * otherwise falls back to the R2 stream URL. Safe to call anywhere;
@@ -55,6 +58,11 @@ function isOffline(): boolean {
   return typeof navigator !== "undefined" && navigator.onLine === false
 }
 
+/** Whether a song would play right now: offline, only downloaded ones do. */
+export function canPlayNow(songId: string): boolean {
+  return !isOffline() || resolvedSrcMap.has(songId)
+}
+
 /**
  * Resolve the best src for a song: blob URL if the song is in the audio
  * cache (works offline and on iOS), R2 URL otherwise. The result is
@@ -66,11 +74,16 @@ export async function resolveAudioSrc(songId: string): Promise<string> {
   if (existing) return existing
 
   if (typeof caches !== "undefined") {
+    const before = changes.get(songId)
     try {
       const cache = await caches.open(AUDIO_CACHE)
       const cached = await cache.match(streamUrl(songId), { ignoreVary: true })
       if (cached) {
         const blob = await cached.blob()
+        if (changes.get(songId) !== before) return resolveAudioSrc(songId)
+        // Another caller may have got here first; one URL per song.
+        const raced = resolvedSrcMap.get(songId)
+        if (raced) return raced
         const url = URL.createObjectURL(blob)
         resolvedSrcMap.set(songId, url)
         return url
@@ -100,6 +113,7 @@ export function invalidateResolvedSrc(songId: string): void {
   const url = resolvedSrcMap.get(songId)
   if (url?.startsWith("blob:")) URL.revokeObjectURL(url)
   resolvedSrcMap.delete(songId)
+  changes.set(songId, (changes.get(songId) ?? 0) + 1)
 }
 
 /**

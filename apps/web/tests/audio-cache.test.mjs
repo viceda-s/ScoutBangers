@@ -32,6 +32,8 @@ globalThis.self = globalThis
 globalThis.caches = { open: async () => cache }
 
 const url = "https://audio.scoutbangers.com/song"
+// The tests below replace `fetch`.
+const fetchBlob = globalThis.fetch
 const stored = async () => (await cache.match(url))?.text()
 const manifest = new Map([["song", "new"]])
 
@@ -54,6 +56,22 @@ test("a changed song replaces the downloaded copy only once it has arrived whole
   globalThis.fetch = async () => new Response("new bytes")
   await refreshStaleDownloads(manifest)
   assert.equal(await stored(), "new bytes")
+})
+
+test("a copy replaced while it was being read is not the one that plays", async () => {
+  const { invalidateResolvedSrc, resolveAudioSrc } = await import("../src/lib/audio-url.ts")
+  const old = new Response("old bytes")
+  old.clone = () => ({
+    blob: async () => {
+      entries.set(url, new Response("new bytes"))
+      invalidateResolvedSrc("song")
+      return new Blob(["old bytes"])
+    },
+  })
+  invalidateResolvedSrc("song")
+  entries.set(url, old)
+  const src = await resolveAudioSrc("song")
+  assert.equal(await (await fetchBlob(src)).text(), "new bytes")
 })
 
 test("a downloaded copy that won't decode is only given up when there is a network", async () => {
