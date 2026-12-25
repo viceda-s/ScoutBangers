@@ -101,3 +101,13 @@ export function invalidateResolvedSrc(songId: string): void {
   if (url?.startsWith("blob:")) URL.revokeObjectURL(url)
   resolvedSrcMap.delete(songId)
 }
+
+/**
+ * Whether a song that failed to play should be streamed instead: its
+ * downloaded copy doesn't decode, and there is a network to stream from.
+ */
+export function shouldStreamInstead(src: string, errorCode?: number): boolean {
+  // MEDIA_ERR_DECODE, MEDIA_ERR_SRC_NOT_SUPPORTED
+  const undecodable = errorCode === 3 || errorCode === 4
+  return undecodable && src.startsWith("blob:") && !isOffline()
+}
