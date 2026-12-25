@@ -1,0 +1,71 @@
+import assert from "node:assert/strict"
+import { registerHooks } from "node:module"
+import { test } from "node:test"
+
+// The app's modules import each other the bundler's way, without `.ts`.
+registerHooks({
+  resolve: (specifier, context, next) =>
+    next(
+      context.parentURL?.includes("/src/lib/") && /^\.\/[\w-]+$/.test(specifier)
+        ? `${specifier}.ts`
+        : specifier,
+      context
+    ),
+  load: (url, context, next) => {
+    const result = next(url, context)
+    return url.endsWith("/audio-url.ts")
+      ? { ...result, source: String(result.source).replaceAll("import.meta.env", "({})") }
+      : result
+  },
+})
+
+const { refreshStaleDownloads } = await import("../src/lib/audio-cache.ts")
+
+const entries = new Map()
+const cache = {
+  match: async (key) => entries.get(key.url ?? key)?.clone(),
+  put: async (key, response) => void entries.set(key, response),
+  delete: async (key) => entries.delete(key),
+  keys: async () => [...entries.keys()].map((url) => ({ url })),
+}
+globalThis.self = globalThis
+globalThis.caches = { open: async () => cache }
+
+const url = "https://audio.scoutbangers.com/song"
+const stored = async () => (await cache.match(url))?.text()
+const manifest = new Map([["song", "new"]])
+
+test("a changed song replaces the downloaded copy only once it has arrived whole", async () => {
+  entries.set(url, new Response("old bytes", { headers: { "X-Modified-Time": "old" } }))
+
+  // The connection drops halfway through the new file.
+  globalThis.fetch = async () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("new "))
+          controller.error(new TypeError("network error"))
+        },
+      })
+    )
+  await refreshStaleDownloads(manifest)
+  assert.equal(await stored(), "old bytes")
+
+  globalThis.fetch = async () => new Response("new bytes")
+  await refreshStaleDownloads(manifest)
+  assert.equal(await stored(), "new bytes")
+})
+
+test("a downloaded copy that won't decode is only given up when there is a network", async () => {
+  const { shouldStreamInstead } = await import("../src/lib/audio-url.ts")
+  const setOnline = (onLine) =>
+    Object.defineProperty(globalThis, "navigator", { value: { onLine }, configurable: true })
+
+  setOnline(false)
+  assert.equal(shouldStreamInstead("blob:x", 4), false)
+  setOnline(true)
+  assert.equal(shouldStreamInstead("blob:x", 4), true)
+  assert.equal(shouldStreamInstead("blob:x", 3), true)
+  assert.equal(shouldStreamInstead("blob:x", 2), false, "network error")
+  assert.equal(shouldStreamInstead(url, 4), false, "already the stream")
+})

@@ -210,10 +210,8 @@ export async function refreshStaleDownloads(
       if (!entry) break
       const [songId, modifiedTime] = entry
       try {
-        // Evict first so downloadSong's "already cached with matching
-        // mtime" early-out doesn't fire (the existing entry has the
-        // *old* mtime header).
-        await evictSong(songId)
+        // Replaces the old copy only once the new one is complete, so
+        // losing the connection midway never costs the user the song.
         await downloadSong(songId, modifiedTime)
       } catch {
         /* best-effort */
