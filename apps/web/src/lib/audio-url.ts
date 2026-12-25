@@ -55,6 +55,11 @@ function isOffline(): boolean {
   return typeof navigator !== "undefined" && navigator.onLine === false
 }
 
+/** Whether a song would play right now: offline, only downloaded ones do. */
+export function canPlayNow(songId: string): boolean {
+  return !isOffline() || resolvedSrcMap.has(songId)
+}
+
 /**
  * Resolve the best src for a song: blob URL if the song is in the audio
  * cache (works offline and on iOS), R2 URL otherwise. The result is
@@ -71,6 +76,9 @@ export async function resolveAudioSrc(songId: string): Promise<string> {
       const cached = await cache.match(streamUrl(songId), { ignoreVary: true })
       if (cached) {
         const blob = await cached.blob()
+        // Another caller may have got here first; one URL per song.
+        const raced = resolvedSrcMap.get(songId)
+        if (raced) return raced
         const url = URL.createObjectURL(blob)
         resolvedSrcMap.set(songId, url)
         return url
