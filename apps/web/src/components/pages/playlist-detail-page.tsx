@@ -56,7 +56,7 @@ import {
   type Collaborator,
 } from "@/lib/playlist-collaborators"
 import { FAVORITES_PLAYLIST_NAME, playlistDisplayName } from "@/lib/playlist-saves"
-import { supabase } from "@/lib/supabase"
+import { hasLiveSession, supabase } from "@/lib/supabase"
 
 interface PlaylistDetail {
   id: string
@@ -159,11 +159,22 @@ export function PlaylistDetailPage() {
       if (rowErr && !cancelled) ({ data: row, error: rowErr } = await query())
       if (cancelled) return
       if (rowErr || !row) {
+        const gone =
+          rowErr?.code === "PGRST116" && (!userId || (await hasLiveSession()))
+        if (cancelled) return
         setLoading(false)
+        const key = playlistDetailCacheKey(id)
+        // PGRST116: the server answered and there is no such row for this
+        // user (deleted, or made private), so the stale copy must go.
+        if (gone) {
+          removeCached(key)
+          setPlaylist(null)
+          setError("Playlist não encontrada")
+          return
+        }
         // Keep showing whatever's cached (already applied above) rather
         // than blanking the page — only surface the error when there's
         // nothing to fall back to.
-        const key = playlistDetailCacheKey(id)
         const hasFallback = Boolean(
           getCached<CachedPlaylistMeta>(key) ??
           getStaleCached<CachedPlaylistMeta>(key)
@@ -205,8 +216,8 @@ export function PlaylistDetailPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setCollaborators(cached ?? [])
     let cancelled = false
-    void listCollaborators(id).then((rows) => {
-      if (cancelled || !rows) return
+    void listCollaborators(id).then(async (rows) => {
+      if (!rows || (userId && !(await hasLiveSession())) || cancelled) return
       setCollaborators(rows)
       setCached(key, rows, CACHE_TTL_MS)
     })
