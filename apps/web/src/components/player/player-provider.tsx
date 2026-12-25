@@ -1216,7 +1216,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
               : err.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
                 ? "formato não suportado"
                 : `código ${err.code}`
-        const detail = err.message ? `${codeName} — ${err.message}` : codeName
         console.error("[player] audio error", {
           deck: deckId,
           code: err.code,
@@ -1227,8 +1226,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         dispatch({
           type: "PLAYBACK_ERROR",
           message: songName
-            ? `Não foi possível reproduzir "${songName}": ${detail}`
-            : `Reprodução falhou: ${detail}`,
+            ? `Não foi possível reproduzir "${songName}": ${codeName}`
+            : `Reprodução falhou: ${codeName}`,
         })
       }
 
