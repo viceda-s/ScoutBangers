@@ -20,6 +20,7 @@
  * blobs as the user scrubs around).
  */
 
+import { UserError } from "./api-error"
 import { invalidateResolvedSrc, resolveAudioSrc, streamUrl } from "./audio-url"
 import { AUDIO_CACHE } from "./audio-cache-name"
 import { firstBytes, sniffAudioMimeType } from "./audio-format"
@@ -78,7 +79,7 @@ export async function downloadSong(
   onProgress?: (progress: DownloadProgress) => void
 ): Promise<void> {
   const cache = await openAudioCache()
-  if (!cache) throw new Error("API de cache indisponível")
+  if (!cache) throw new UserError("Este browser não permite guardar músicas.")
 
   // Skip if already cached with the same modifiedTime.
   const existing = await cache.match(streamPath(songId), {
@@ -136,7 +137,12 @@ export async function downloadSong(
       "X-Cached-At": String(Date.now()),
     },
   })
-  await cache.put(streamPath(songId), cacheable)
+  try {
+    await cache.put(streamPath(songId), cacheable)
+  } catch (err) {
+    if ((err as Error).name !== "QuotaExceededError") throw err
+    throw new UserError("não há espaço livre no dispositivo.")
+  }
   // The bytes just changed — drop any parsed-tags record so the next
   // metadata read re-parses from the new blob. Skipping this leaves an
   // empty-tag record stamped with the new modifiedTime, which then

@@ -19,7 +19,7 @@ registerHooks({
   },
 })
 
-const { refreshStaleDownloads } = await import("../src/lib/audio-cache.ts")
+const { downloadSong, refreshStaleDownloads } = await import("../src/lib/audio-cache.ts")
 
 const entries = new Map()
 const cache = {
@@ -68,4 +68,14 @@ test("a downloaded copy that won't decode is only given up when there is a netwo
   assert.equal(shouldStreamInstead("blob:x", 3), true)
   assert.equal(shouldStreamInstead("blob:x", 2), false, "network error")
   assert.equal(shouldStreamInstead(url, 4), false, "already the stream")
+})
+
+test("a full device is named as the reason a download failed", async () => {
+  const { put } = cache
+  cache.put = async () => {
+    throw new DOMException("full", "QuotaExceededError")
+  }
+  globalThis.fetch = async () => new Response("bytes")
+  await assert.rejects(downloadSong("other", "m"), { message: /espaço livre/ })
+  cache.put = put
 })
